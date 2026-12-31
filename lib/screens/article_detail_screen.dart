@@ -7,6 +7,7 @@ import 'package:chanolite/models/download_task.dart';
 import 'package:chanolite/repositories/article_repository.dart';
 import 'package:chanolite/services/file_opener_service.dart';
 import 'package:chanolite/utils/url_helper.dart';
+import 'package:chanolite/utils/archive_parts.dart';
 import 'package:chanolite/utils/permission_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
@@ -558,6 +559,24 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     final screenContext = context;
     final resolvedUrl = resolveDownloadUrl(link.url);
 
+    // Split archives (.7z.001/.002/...): download every part; the download
+    // manager merges them into one archive when the parts finish.
+    if (isSplitArchiveUrl(resolvedUrl)) {
+      final partUrls =
+          await fetchArchivePartUrls(resolvedUrl, link.id?.toString());
+      if (partUrls.length > 1) {
+        if (!context.mounted) return;
+        await _startSplitArchiveDownload(
+          context,
+          downloadManager,
+          partUrls,
+          authToken,
+          article,
+        );
+        return;
+      }
+    }
+
     showDialog(
       context: context,
       builder: (BuildContext dialogContext) {
@@ -584,6 +603,58 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
         );
       },
     );
+  }
+
+  Future<void> _startSplitArchiveDownload(
+    BuildContext context,
+    DownloadManager downloadManager,
+    List<String> partUrls,
+    String? authToken,
+    Article article,
+  ) async {
+    final baseName = archiveBaseNameFromPartUrl(partUrls.first) ?? 'archive.7z';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Multi-part download'),
+        content: Text(
+          'This file is split into ${partUrls.length} parts ($baseName).\n\n'
+          'All parts will be downloaded and merged automatically when finished.',
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Download all parts'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    await downloadManager.startSplitArchiveDownload(
+      partUrls,
+      cookies: authToken != null ? 'token=$authToken' : null,
+      imageUrl: article.coverImage ?? article.mainImage,
+      version: article.ver?.toString(),
+      engine: article.engine,
+      title: article.title,
+      articleSlug: article.slug,
+    );
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Downloading ${partUrls.length} parts of $baseName — they merge automatically.',
+          ),
+        ),
+      );
+    }
   }
 
   void _openLink(

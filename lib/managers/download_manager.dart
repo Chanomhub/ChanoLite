@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:chanolite/models/download_task.dart';
+import 'package:chanolite/utils/archive_parts.dart';
 import 'package:chanolite/utils/permission_helper.dart'; // Import the new permission helper
 import 'package:flutter/material.dart';
 import 'package:flutter_downloader/flutter_downloader.dart' as downloader;
@@ -17,6 +18,10 @@ import 'package:flutter/services.dart';
 class DownloadManager extends ChangeNotifier {
   final List<DownloadTask> _tasks = [];
   final List<Function(DownloadTask)> _onDownloadCompleteCallbacks = [];
+
+  // Split archive base name (e.g. "Game.7z") → URLs of its parts. Parts are
+  // merged into one archive once every part has finished downloading.
+  final Map<String, Set<String>> _splitArchiveGroups = {};
 
   void onDownloadComplete(Function(DownloadTask) callback) {
     _onDownloadCompleteCallbacks.add(callback);
@@ -365,6 +370,99 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  /// Download every part of a split archive together; parts are merged into
+  /// one archive file once all of them finish.
+  Future<void> startSplitArchiveDownload(
+    List<String> partUrls, {
+    String? cookies,
+    String? imageUrl,
+    String? version,
+    String? engine,
+    String? title,
+    String? articleSlug,
+  }) async {
+    if (partUrls.length < 2) return;
+    final baseName = archiveBaseNameFromPartUrl(partUrls.first) ?? 'download.7z';
+    _splitArchiveGroups[baseName] = partUrls.toSet();
+    for (final url in partUrls) {
+      await startDownload(
+        url,
+        suggestedFilename: fileNameFromUrl(url),
+        cookies: cookies,
+        imageUrl: imageUrl,
+        version: version,
+        engine: engine,
+        title: title,
+        articleSlug: articleSlug,
+      );
+    }
+  }
+
+  /// Merge a split archive once every registered part has completed.
+  Future<void> _mergeCompletedSplitArchives() async {
+    for (final entry in _splitArchiveGroups.entries.toList()) {
+      final urls = entry.value;
+      final parts = _tasks.where((t) => urls.contains(t.url)).toList();
+      if (parts.length != urls.length) continue;
+      if (parts.any((t) =>
+          t.status != DownloadTaskStatus.complete || t.filePath == null)) {
+        continue;
+      }
+
+      final partFiles = parts.map((t) => t.filePath!).toList();
+      final mergedPath = path.join(path.dirname(partFiles.first), entry.key);
+
+      try {
+        final sink = File(mergedPath).openWrite();
+        try {
+          for (final filePath in partFiles) {
+            await sink.addStream(File(filePath).openRead());
+          }
+        } finally {
+          await sink.flush();
+          await sink.close();
+        }
+        for (final filePath in partFiles) {
+          try {
+            await File(filePath).delete();
+          } catch (_) {}
+        }
+      } catch (e) {
+        print('DownloadManager: Failed to merge split archive ${entry.key}: $e');
+        continue;
+      }
+
+      _splitArchiveGroups.remove(entry.key);
+
+      final first = parts.first;
+      final mergedTask = first.copyWith(
+        fileName: entry.key,
+        filePath: mergedPath,
+        type: DownloadType.archive,
+        status: DownloadTaskStatus.complete,
+        progress: 1.0,
+      );
+      for (final part in parts) {
+        if (part.taskId != null) {
+          try {
+            await downloader.FlutterDownloader.remove(taskId: part.taskId!);
+          } catch (_) {}
+        }
+      }
+      _tasks.removeWhere((t) => urls.contains(t.url));
+      _tasks.add(mergedTask);
+      notifyListeners();
+
+      for (final callback in _onDownloadCompleteCallbacks) {
+        try {
+          callback(mergedTask);
+        } catch (e) {
+          print('DownloadManager: Error in complete callback: $e');
+        }
+      }
+    }
+  }
+
   Future<void> _updateTaskByTaskId(
       String taskId, {
         DownloadTaskStatus? status,
@@ -437,6 +535,7 @@ class DownloadManager extends ChangeNotifier {
           print('DownloadManager: Error in complete callback: $e');
         }
       }
+      await _mergeCompletedSplitArchives();
     }
   }
 
