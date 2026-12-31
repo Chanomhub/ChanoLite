@@ -25,6 +25,9 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          # Newer stable Flutter requires Gradle 9.3.1+; the project wrapper is
+          # on Gradle 8.12, so pin the version the app is built with locally.
+          flutter-version: '3.41.2'
           channel: stable
           cache: true
       
