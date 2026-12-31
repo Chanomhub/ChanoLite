@@ -53,6 +53,9 @@ jobs:
         if: steps.check_new_commits.outputs.skip != 'true'
         uses: subosito/flutter-action@v2
         with:
+          # Newer stable Flutter requires Gradle 9.3.1+; pin the version the
+          # app is built with locally.
+          flutter-version: '3.41.2'
           channel: 'stable'
 
       - name: Get current date
