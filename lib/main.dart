@@ -11,6 +11,7 @@ import 'package:chanolite/screens/game_library_screen.dart';
 import 'package:chanolite/screens/home_screen.dart';
 
 import 'package:chanolite/managers/auth_manager.dart';
+import 'package:chanolite/managers/notification_manager.dart';
 import 'package:chanolite/services/api/api_client.dart';
 import 'package:chanolite/managers/download_manager.dart';
 import 'package:chanolite/screens/login_screen.dart';
@@ -25,9 +26,9 @@ import 'package:provider/provider.dart';
 import 'package:chanolite/services/notification_service.dart';
 import 'package:chanolite/services/local_notification_service.dart';
 import 'package:chanolite/services/cache_service.dart';
-import 'package:chanolite/services/game_tools_service.dart';
 import 'package:chanolite/screens/article_detail_screen.dart';
 import 'package:chanolite/repositories/article_repository.dart';
+import 'package:chanolite/services/api/comment_service.dart';
 import 'package:chanomhub_flutter/chanomhub_flutter.dart';
 import 'package:chanolite/constants/app_config.dart';
 import 'package:chanolite/theme/locale_notifier.dart';
@@ -76,19 +77,6 @@ Future<void> main() async {
   final downloadManager = DownloadManager();
   await downloadManager.loadTasks();
 
-  // Listen for proton installation downloads
-  downloadManager.onDownloadComplete((task) async {
-    if (task.engine == 'proton-install' && task.filePath != null) {
-      print('Main: Auto-installing Proton from ${task.filePath}');
-      final success = await GameToolsService.installProton(task.filePath!);
-      if (success) {
-        print('Main: Proton auto-installation successful!');
-      } else {
-        print('Main: Proton auto-installation failed.');
-      }
-    }
-  });
-
   final initialLocale = await LocaleNotifier.loadSavedLocale();
 
   final sdk = ChanomhubClient(
@@ -114,6 +102,7 @@ class MyApp extends StatefulWidget {
     required this.sdk,
     this.authManager,
     this.articleRepository,
+    this.commentService,
   });
 
   final DownloadManager downloadManager;
@@ -121,6 +110,7 @@ class MyApp extends StatefulWidget {
   final ChanomhubClient sdk;
   final AuthManager? authManager;
   final ArticleRepository? articleRepository;
+  final CommentService? commentService;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -173,8 +163,14 @@ class _MyAppState extends State<MyApp> {
         Provider<ArticleRepository>(
           create: (context) => widget.articleRepository ?? ArticleRepository(sdk: context.read<ChanomhubClient>()),
         ),
+        Provider<CommentService>(
+          create: (_) => widget.commentService ?? CommentService(),
+        ),
         ChangeNotifierProvider.value(value: widget.downloadManager),
         ChangeNotifierProvider.value(value: _authManager),
+        ChangeNotifierProvider<NotificationManager>(
+          create: (_) => NotificationManager(),
+        ),
         ChangeNotifierProvider(create: (_) => ThemeNotifier(ThemeMode.dark)),
         ChangeNotifierProvider(create: (_) => LocaleNotifier(widget.initialLocale)),
       ],

@@ -4,8 +4,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants/game_tools_data.dart';
 import '../models/game_tool.dart';
 import '../services/game_tools_service.dart';
-import 'package:provider/provider.dart';
-import '../managers/download_manager.dart';
 
 class ToolsScreen extends StatefulWidget {
   const ToolsScreen({super.key});
@@ -135,10 +133,32 @@ class _ToolsScreenState extends State<ToolsScreen> {
                 _buildStatusChip(context, isInstalled),
               ],
             ),
-            subtitle: Text(
-              tool.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tool.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (tool.testedVersion != null) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.secondaryContainer.withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Tested on: ${tool.testedVersion}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
 
@@ -228,6 +248,16 @@ class _ToolsScreenState extends State<ToolsScreen> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+          if (plugin.testedVersion != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Tested: ${plugin.testedVersion}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.primary,
+                fontSize: 10,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -286,18 +316,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   Future<void> _openDownloadSource(ToolDownloadSource source) async {
-    // Intercept Proton-CE Direct Download to use our internal Downloader
-    if (source.name.contains('Proton-GE (Direct Download)')) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Starting Proton download...')),
-        );
-      }
-      final downloadManager = Provider.of<DownloadManager>(context, listen: false);
-      GameToolsService.startProtonDownload(downloadManager);
-      return;
-    }
-
     final uri = Uri.tryParse(source.url);
     if (uri == null) return;
 
@@ -310,16 +328,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
     switch (toolId) {
       case 'joiplay':
         return Icons.sports_esports;
-      case 'kirikiroid2':
-        return Icons.menu_book;
-      case 'easyrpg':
-        return Icons.videogame_asset;
-      case 'onscripter':
-        return Icons.auto_stories;
-      case 'ppsspp':
-        return Icons.gamepad;
-      case 'exagear':
-        return Icons.computer;
+      case 'gamehub':
+        return Icons.hub;
+      case 'mtool':
+        return Icons.auto_fix_high;
       default:
         return Icons.extension;
     }
